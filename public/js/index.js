@@ -39,7 +39,7 @@ function navigation() {
     const header = element('header', '', 'mast');
     header.innerHTML = `
         <div class="wrap bar">
-          <a class="logo" href="/" aria-label="又来笔记首页"><span>★</span>YOULAI <em>NOTE</em></a>
+          <a class="logo" href="/" aria-label="又来笔记首页">YOULAI <em>NOTE</em></a>
           <nav aria-label="主导航"></nav>
           <form role="search" action="/">
             <button aria-label="搜索"><i class="fa-solid fa-magnifying-glass"></i></button>
@@ -105,12 +105,43 @@ if ($('site')) $('site').outerHTML = `
         <div hidden id="random" class="widget"><h3>随便读读<button>换一批</button></h3><div></div></div>
     </aside>
 </main>
-<footer class="wrap">
-    <p id="notice"></p>
-    <div><span id="copyright"></span> <span id="version"></span></div>
-    <a href="https://beian.miit.gov.cn/">湘ICP备2026001893号</a>
-    <a href="https://beian.mps.gov.cn/#/query/webSearch?code=43010402002500">湘公网安备43010402002500号</a>
-    <details><summary>微信</summary><img src="/img/VX.png" alt="微信二维码" loading="lazy"></details>
+<footer class="site-footer">
+    <div class="footer-columns">
+        <div>
+            <div class="footer-name">YOULAI NOTE</div>
+            <p class="footer-tagline">代码即世界</p>
+            <p>专注于全栈开发与个人风格探索。分享开发经验，记录生活点滴。</p>
+            <p id="notice"></p>
+        </div>
+        <nav aria-label="网站导航">
+            <h2>网站导航</h2>
+            <a href="/">首页</a>
+            <a href="/columns">专栏</a>
+            <a href="/message-board">留言板</a>
+            <a href="/portfolio">作品集</a>
+            <a href="/about">关于</a>
+        </nav>
+        <nav aria-label="资源链接">
+            <h2>资源链接</h2>
+            <a href="/discovery">发现</a>
+            <a href="/?search=Unity3D">Unity3D</a>
+            <a href="/?search=C%23">C#</a>
+            <a href="/?search=Web">Web开发</a>
+        </nav>
+        <div>
+            <h2>联系我</h2>
+            <img class="footer-qr" src="/img/VX.png" width="104" height="104" alt="微信二维码" loading="lazy">
+        </div>
+    </div>
+    <div class="footer-bottom">
+        <span id="copyright"><strong>YOULAI NOTE</strong> 2025 - ${new Date().getFullYear()}. All rights reserved.</span>
+        <strong id="version"></strong>
+        <a href="/about">关于我们</a>
+        <a href="https://beian.miit.gov.cn/">湘ICP备2026001893号</a>
+        <a href="https://beian.mps.gov.cn/#/query/webSearch?code=43010402002500" class="footer-beian">
+            <img src="/img/备案图标.png" width="14" height="14" alt="">湘公网安备43010402002500号
+        </a>
+    </div>
 </footer>
 `;
 const board = $('board');
@@ -228,7 +259,9 @@ if (board) {
         $('avatar').src = owner.avatar || '/img/head.jpg';
         $('post-count').textContent = posts?.length ?? '—';
         $('updated').textContent = posts?.[0]?.date?.split(' ')[0] || '—';
-        $('copyright').textContent = cfg.footer?.copyright || '© ' + new Date().getFullYear() + ' YOULAI NOTE';
+        if (cfg.footer?.copyright && cfg.footer.copyright !== 'YOULAI NOTE') {
+            $('copyright').textContent = cfg.footer.copyright;
+        }
         $('version').textContent = cfg.appVersion ? 'v' + cfg.appVersion : '';
         $('notice').textContent = cfg.footer?.marquee || '';
         Object.entries(cfg.social || {}).forEach(([key,v]) => {
