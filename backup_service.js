@@ -44,7 +44,9 @@ function performBackup() {
 
         archive.pipe(output);
 
-        archive.directory(POSTS_DIR, 'posts');
+        if (fs.existsSync(POSTS_DIR)) archive.directory(POSTS_DIR, 'posts');
+        const uploads = path.join(__dirname, 'public', 'uploads');
+        if (fs.existsSync(uploads)) archive.directory(uploads, 'uploads');
 
         if (fs.existsSync(DATABASE_FILE)) {
             archive.file(DATABASE_FILE, { name: 'database.sqlite' });
@@ -62,12 +64,12 @@ function cleanOldBackups() {
         }
 
         const zipFiles = files.filter(file => file.startsWith('backup_') && file.endsWith('.zip'));
-        
+
         if (zipFiles.length > MAX_BACKUPS) {
             zipFiles.sort();
-            
+
             const filesToDelete = zipFiles.slice(0, zipFiles.length - MAX_BACKUPS);
-            
+
             filesToDelete.forEach(file => {
                 const filePath = path.join(BACKUP_DIR, file);
                 fs.unlink(filePath, err => {
@@ -85,7 +87,7 @@ function initBackupTask() {
         performBackup()
             .catch(err => console.error('[BACKUP] Failed:', err));
     });
-    
+
     console.log('[BACKUP] Backup task scheduled for 02:00 daily.');
 }
 

@@ -16,7 +16,12 @@ async function api(path, options = {}) {
     const token = getToken();
     const headers = { ...(options.headers || {}) };
     if (token) headers['x-admin-token'] = token;
-    return await fetch(path, { ...options, headers });
+    const res = await fetch(path, { ...options, headers });
+    if (res.status === 401) {
+        setToken('');
+        await showLogin('登录已过期，请重新登录。');
+    }
+    return res;
 }
 
 function qs(sel) {
@@ -40,7 +45,10 @@ function formatDateTime(iso) {
 
 function setStatus(id, text) {
     const el = document.getElementById(id);
-    if (el) el.textContent = text || '';
+    if (el) {
+        el.textContent = text || '';
+        el.classList.toggle('failed', /失败|错误|请先|过期|无法|不正确|不一致/.test(text));
+    }
 }
 
 const MOBILE_BREAKPOINT = 768;
@@ -77,11 +85,15 @@ const pageTitles = {
 };
 
 function showPanel(panel) {
+    history.replaceState(null, '', '#' + panel);
+    document.title = pageTitles[panel] + ' | 又来笔记';
+    if (started && panel === 'dashboard') loadDashboard();
+    if (started && panel === 'comments') loadComments();
     const panels = document.querySelectorAll('[data-panel]');
     panels.forEach(p => (p.style.display = p.getAttribute('data-panel') === panel ? '' : 'none'));
-    
+
     document.querySelectorAll('.sidebar-link').forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === panel));
-    
+
     const titleEl = document.getElementById('page-title');
     if (titleEl && pageTitles[panel]) {
         titleEl.textContent = pageTitles[panel];
@@ -96,7 +108,7 @@ async function checkSession() {
     const token = getToken();
     if (!token) return false;
     try {
-        const res = await api('/api/admin/me');
+        const res = await fetch('/api/admin/me',{headers:{'x-admin-token': token}});
         if (!res.ok) return false;
         const data = await res.json();
         return Boolean(data?.success);
@@ -105,38 +117,74 @@ async function checkSession() {
     }
 }
 
-async function login() {
-    const pwdEl = document.getElementById('admin-password');
-    const statusEl = document.getElementById('login-status');
-    if (!pwdEl) return;
+const byId = id => document.getElementById(id);
+const dirty = new Set();
+const columnNames = new Map();
+let firstRun = false;
+let started = false;
+function changed(panel, value = true) {
+    if (value) dirty.add(panel);
+    else dirty.delete(panel);
+    document.querySelector('[data-tab="' + panel + '"]').classList.toggle('dirty', value);
+    setStatus(panel + '-status', value ? '修改尚未保存' : '已保存');
+}
+window.addEventListener('beforeunload', e => {
+    if (dirty.size) { e.preventDefault(); e.returnValue = ''; }
+});
 
-    const password = (pwdEl.value || '').trim();
-    if (!password) {
-        if (statusEl) statusEl.textContent = '请输入密码。';
-        return;
-    }
-
-    if (statusEl) statusEl.textContent = '登录中...';
+async function showLogin(message = '') {
+    closeSidebar();
+    byId('app-panel').style.display = byId('sidebar').style.display = 'none';
+    byId('login-panel').style.display = '';
+    const button = byId('btn-login');
+    button.disabled = true;
     try {
-        const res = await fetch('/api/admin/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password })
-        });
-        const data = await res.json();
-        if (!res.ok || !data?.success) throw new Error(data?.message || 'FAILED');
-        setToken(data.token);
-        if (statusEl) statusEl.textContent = '登录成功。';
-        await boot();
-    } catch (e) {
-        setToken('');
-        if (statusEl) statusEl.textContent = '登录失败。';
-    }
+        const response = await fetch('/api/admin/session', { cache: 'no-store' });
+        if (!response.ok) throw Error();
+        const info = await response.json();
+        firstRun = info.canSetup;
+        byId('login-heading').textContent = firstRun ? '设置管理员密码' : '管理员登录';
+        byId('admin-password').autocomplete = firstRun ? 'new-password' : 'current-password';
+        byId('confirm-password').hidden = !firstRun;
+        byId('login-hint').textContent = firstRun ? '首次使用，请设置 10 至 200 位密码。密码仅用于本地后台。'
+            : info.configured ? '使用管理员密码继续。' : '未设置密码。请在服务器设置 ADMIN_PASSWORD，或用本机模式启动后初始化。';
+        button.textContent = firstRun ? '设置密码并登录' : '登录';
+        button.disabled = !firstRun && !info.configured;
+        setStatus('login-status', message);
+        byId('admin-password').focus();
+    } catch { setStatus('login-status','无法连接后台，请刷新页面重试。'); }
 }
 
-function logout() {
-    setToken('');
-    window.location.reload();
+async function login(event) {
+    event.preventDefault();
+    const button = byId('btn-login');
+    if (button.disabled) return;
+    const password = byId('admin-password').value.trim();
+    if (!password) return setStatus('login-status','请输入管理员密码');
+    if (firstRun && password !== byId('confirm-password').value.trim()) return setStatus('login-status','两次输入的密码不一致');
+    button.disabled = true;
+    try {
+        const response = await fetch('/api/admin/' + (firstRun ? 'setup' : 'login'), {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password})
+        });
+        const result = await response.json();
+        if (!response.ok || !result.token) throw Error(result.message || '登录失败');
+        setToken(result.token);
+        byId('login-form').reset();
+        await boot();
+    } catch (e) {
+        setStatus('login-status', e.message);
+    } finally { button.disabled = false; }
+}
+
+async function logout() {
+    if (dirty.size && !confirm('有尚未保存的修改，确定放弃并退出？')) return;
+    try { await api('/api/admin/logout', {method:'POST'}); }
+    finally {
+        dirty.clear();
+        setToken('');
+        location.reload();
+    }
 }
 
 function buildActionButtons(actions) {
@@ -189,7 +237,7 @@ function getFilteredPosts() {
             post.id,
             post.title,
             post.date,
-            post.columnId
+            post.columnId, columnNames.get(post.columnId)
         ].filter(Boolean).join(' ').toLowerCase();
 
         if (keyword && !searchable.includes(keyword)) return false;
@@ -351,13 +399,13 @@ function renderPostsTable() {
         tdDate.dataset.label = '日期';
 
         const tdCol = document.createElement('td');
-        tdCol.innerHTML = p.columnId ? `<span class="pill mono">${p.columnId}</span>` : '<span class="pill">-</span>';
+        tdCol.textContent = columnNames.get(p.columnId) || p.columnId || '未分类';
         tdCol.dataset.label = '专栏';
 
         const tdActions = document.createElement('td');
         const btnEdit = buildBtn('编辑', '', () => (window.location.href = `/editor.html?id=${encodeURIComponent(p.id)}`));
         const btnDel = buildBtn('删除', 'btn-danger', async () => {
-            if (!confirm('确定删除该文章？')) return;
+            if (!confirm('删除这篇文章及其所有评论？此操作无法撤销。')) return;
             await deletePost(p.id);
         });
         tdActions.appendChild(buildActionButtons([btnEdit, btnDel]));
@@ -404,7 +452,7 @@ async function deletePost(id) {
         const data = await res.json();
         if (!res.ok || !data?.success) throw new Error(data?.message || 'FAILED');
         setStatus('posts-status', '已删除');
-        await loadPosts();
+        await Promise.all([loadPosts(),loadDashboard(),loadComments()]);
         setTimeout(() => setStatus('posts-status', ''), 1500);
     } catch {
         setStatus('posts-status', '删除失败');
@@ -414,32 +462,32 @@ async function deletePost(id) {
 function buildCommentCard(c) {
     const card = document.createElement('div');
     card.className = 'comment-card-modern';
-    
+
     // Avatar (Initials)
     const avatar = document.createElement('div');
     avatar.className = 'comment-avatar';
     avatar.textContent = (c.name || '?').charAt(0).toUpperCase();
-    
+
     // Main Content
     const main = document.createElement('div');
     main.className = 'comment-main';
-    
+
     // Header
     const header = document.createElement('div');
     header.className = 'comment-header';
-    
+
     const userInfo = document.createElement('div');
     userInfo.className = 'comment-user-info';
-    
+
     const authorLine = document.createElement('div');
     authorLine.style.display = 'flex';
     authorLine.style.alignItems = 'center';
     authorLine.style.gap = '8px';
-    
+
     const author = document.createElement('span');
     author.className = 'comment-author';
     author.textContent = c.name;
-    
+
     // Status Badge
     const statusBadge = document.createElement('span');
     statusBadge.className = 'pill';
@@ -457,15 +505,15 @@ function buildCommentCard(c) {
         statusBadge.style.color = 'var(--warning)';
         statusBadge.style.background = '#fef3c7';
     }
-    
+
     authorLine.append(author, statusBadge);
-    
+
     const time = document.createElement('span');
     time.className = 'comment-time';
     time.textContent = formatDateTime(c.createdAt) + (c.contact ? ` • ${c.contact}` : '');
-    
+
     userInfo.append(authorLine, time);
-    
+
     // Context (Source)
     const context = document.createElement('div');
     context.className = 'comment-context';
@@ -474,20 +522,20 @@ function buildCommentCard(c) {
         context.style.cursor = 'pointer';
         context.onclick = () => window.open(`/posts/${encodeURIComponent(c.postId)}`, '_blank');
     }
-    
+
     header.append(userInfo, context);
-    
+
     // Content Text
     const text = document.createElement('div');
     text.className = 'comment-text collapsed';
     text.textContent = c.content;
-    
+
     // Toggle Read More
     const toggleBtn = document.createElement('button');
     toggleBtn.className = 'btn-text';
     toggleBtn.textContent = '展开全文';
     toggleBtn.style.display = 'none';
-    
+
     // Check text length
     if (c.content && c.content.length > 100) {
         toggleBtn.style.display = 'inline-block';
@@ -503,20 +551,21 @@ function buildCommentCard(c) {
     } else {
         text.classList.remove('collapsed');
     }
-    
+
     // Actions
     const actions = document.createElement('div');
     actions.className = 'comment-actions';
-    
+
     const createActionBtn = (icon, cls, title, onClick) => {
         const btn = document.createElement('button');
         btn.className = `action-btn ${cls}`;
         btn.title = title;
+        btn.setAttribute('aria-label', title);
         btn.innerHTML = icon;
         btn.onclick = onClick;
         return btn;
     };
-    
+
     if (c.status !== 'approved') {
         actions.appendChild(createActionBtn(
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>',
@@ -524,7 +573,7 @@ function buildCommentCard(c) {
             () => moderateComment(c._scope, c, 'approve')
         ));
     }
-    
+
     if (c.status !== 'rejected') {
         actions.appendChild(createActionBtn(
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
@@ -532,7 +581,7 @@ function buildCommentCard(c) {
             () => moderateComment(c._scope, c, 'reject')
         ));
     }
-    
+
     actions.appendChild(createActionBtn(
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
         'delete', '删除',
@@ -540,14 +589,53 @@ function buildCommentCard(c) {
             if (confirm('确定删除该留言？')) moderateComment(c._scope, c, 'delete');
         }
     ));
-    
+
     main.append(header, text, toggleBtn, actions);
+    if (c._scope === 'site') {
+        for (const reply of c.replies || []) {
+            const quote = document.createElement('blockquote');
+            quote.className = 'admin-reply';
+            quote.textContent = '作者回复 · ' + formatDateTime(reply.createdAt) + '\n' + reply.content;
+            const remove = buildBtn('删除回复', 'btn-danger', () => {
+                if (confirm('确定删除这条回复？')) moderateComment('site', reply, 'delete');
+            });
+            quote.append(remove);
+            main.append(quote);
+        }
+        if (c.status === 'approved') {
+            const form = document.createElement('form');
+            form.hidden = true;
+            form.className = 'reply-box';
+            form.innerHTML = '<textarea class="input" rows="3" maxlength="800" required placeholder="以作者身份回复…" aria-label="回复内容"></textarea><button class="btn btn-primary">发布回复</button>';
+            actions.append(buildBtn('回复', '', () => {
+                form.hidden = !form.hidden;
+                if (!form.hidden) form.firstChild.focus();
+            }));
+            form.onsubmit = async event => {
+                event.preventDefault();
+                const content = form.firstChild.value.trim();
+                if (!content) return form.firstChild.focus();
+                form.lastChild.disabled = true;
+                try {
+                    const res = await api('/api/comments/site/'+encodeURIComponent(c.id)+'/reply', {
+                        method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'作者',content})
+                    });
+                    if (!res.ok) throw Error();
+                    await loadComments();
+                } catch { setStatus('comments-status-text','回复失败，请重试'); }
+                finally { form.lastChild.disabled = false; }
+            };
+            main.append(form);
+        }
+    }
     card.append(avatar, main);
-    
+
     return card;
 }
 
+let commentRequest = 0;
 async function loadComments() {
+    const request = ++commentRequest;
     const status = (document.getElementById('comments-status')?.value || 'pending').toString();
     setStatus('comments-status-text', '加载中...');
 
@@ -555,22 +643,19 @@ async function loadComments() {
     if (container) container.innerHTML = '';
 
     try {
-        // Handle "all" status by sending empty string if API supports it, or check backend logic.
-        // Assuming backend treats empty status as "all" or we need to send specific query.
-        // If backend is strictly filtering, we might need to handle 'all' specially.
-        // For now, let's try sending the status value directly, but if it's 'all', we send empty.
-        const queryStatus = status === 'all' ? '' : status;
-        
+        const queryStatus = status;
+
         const res = await api(`/api/admin/comments?scope=all&status=${encodeURIComponent(queryStatus)}`);
         const data = await res.json();
         if (!res.ok || !data?.success) throw new Error(data?.message || 'FAILED');
 
+        if(request !== commentRequest) return;
         const site = Array.isArray(data.data?.site) ? data.data.site : [];
         const posts = Array.isArray(data.data?.posts) ? data.data.posts : [];
-        
+
         // Merge and sort
         const allComments = [
-            ...site.map(c => ({...c, _scope: 'site'})), 
+            ...site.map(c => ({...c, _scope: 'site'})),
             ...posts.map(c => ({...c, _scope: 'post'}))
         ];
         allComments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
@@ -583,9 +668,9 @@ async function loadComments() {
             }
         }
 
-        setStatus('comments-status-text', '');
+        setStatus('comments-status-text', '共 ' + allComments.length + ' 条');
     } catch {
-        setStatus('comments-status-text', '加载失败');
+        if (request === commentRequest) setStatus('comments-status-text', '加载失败');
     }
 }
 
@@ -606,214 +691,175 @@ async function moderateComment(scope, comment, action) {
         });
         const data = await res.json();
         if (!res.ok || !data?.success) throw new Error(data?.message || 'FAILED');
-        await loadComments();
-        setStatus('comments-status-text', '已更新');
-        setTimeout(() => setStatus('comments-status-text', ''), 1200);
+        await Promise.all([loadComments(),loadDashboard()]);
+
     } catch {
         setStatus('comments-status-text', '操作失败');
     }
 }
 
-function buildColumnCard(column) {
-    const card = document.createElement('div');
+const collections = {
+    columns: { key:'columns', label:'专栏', button:'btn-add-column' },
+    portfolio: { key:'items', label:'作品', button:'btn-add-portfolio' }
+};
+
+function buildCard(type, item = {}) {
+    const work = type === 'portfolio';
+    const card = document.createElement('article');
     card.className = 'admin-card';
-
-    // Cover
-    const coverArea = document.createElement('div');
-    coverArea.className = 'card-cover';
-    const img = document.createElement('img');
-    img.src = column.cover || '/img/default-cover.png';
-    img.onerror = () => { img.src = '/img/default-cover.png'; };
-    
-    coverArea.innerHTML = `
-        <div class="upload-hint">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span style="margin-top:4px">更换封面</span>
-        </div>
-    `;
-    coverArea.prepend(img);
-
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = 'image/*';
-    fileInput.style.display = 'none';
-    
-    fileInput.onchange = async () => {
-        const file = fileInput.files[0];
-        if (!file) return;
-        
-        const originalSrc = img.src;
-        img.style.opacity = '0.5';
-        
-        const formData = new FormData();
-        formData.append('image', file);
-        
-        try {
-            const res = await api('/api/upload-image', {
-                method: 'POST',
-                body: formData
-            });
-            const data = await res.json();
-            
-            if (res.ok && data.success) {
-                img.src = data.url;
-                card._coverUrl = data.url;
-            } else {
-                alert('上传失败: ' + (data.message || '未知错误'));
-                img.src = originalSrc;
+    const id = item.id || (work ? 'work-' : 'col-') +
+        Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
+    const cover = buildBtn('', 'card-cover', () => chooseImage(setCover));
+    cover.className = 'card-cover';
+    cover.title = '选择封面';
+    const image = document.createElement('img');
+    image.alt = '';
+    image.onerror = () => { image.hidden = true; };
+    const hint = document.createElement('span');
+    hint.className = 'upload-hint';
+    cover.append(image,hint);
+    let src;
+    function setCover(url) {
+        src = url || '';
+        image.hidden = !src;
+        if (src) image.src = src;
+        hint.textContent = src ? '更换封面' : '＋ 添加封面';
+        changed(type);
+    }
+    src = item.cover || '';
+    image.hidden = !src;
+    if (src) image.src = src;
+    hint.textContent = src ? '更换封面' : '＋ 添加封面';
+    const fields = document.createElement('div');
+    fields.className = 'card-content';
+    function field(label, key, max, multiline = false) {
+        const wrap = document.createElement('label');
+        wrap.className = 'card-field';
+        wrap.textContent = label;
+        const input = document.createElement(multiline ? 'textarea' : 'input');
+        input.className = 'input';
+        input.name = key;
+        input.maxLength = max;
+        input.value = Array.isArray(item[key]) ? item[key].join(', ') : item[key] || '';
+        if (multiline) input.rows = 3;
+        wrap.append(input);
+        fields.append(wrap);
+        return input;
+    }
+    const name = field('名称 *', 'name', work ? 100 : 64);
+    const desc = field('描述', 'description', work ? 500 : 120, true);
+    let url, tags, status;
+    if (work) {
+        url = field('作品链接','url',500);
+        url.placeholder = 'https://';
+        tags = field('标签（逗号分隔）','tags',500);
+        status = document.createElement('select');
+        status.className = 'input';
+        status.setAttribute('aria-label','作品状态');
+        for (const text of ['开发中','已上线','已下线']) status.add(new Option(text,text));
+        status.value = item.status || '开发中';
+        fields.append(status);
+    }
+    const controls = document.createElement('div');
+    controls.className = 'card-controls';
+    const move = dir => {
+        const target = dir < 0 ? card.previousElementSibling : card.nextElementSibling;
+        if (!target) return;
+        if (dir < 0) target.before(card); else target.after(card);
+        changed(type);
+    };
+    controls.append(buildBtn('上移','',()=>move(-1)),buildBtn('下移','',()=>move(1)),
+        buildBtn('移除封面','',()=>setCover('')),
+        buildBtn('删除','btn-danger',()=>{
+            if (!work && postsState.all.some(p=>p.columnId === id)) {
+                setStatus('columns-status','请先将该专栏下的文章移到其他专栏。');
+                return;
             }
-        } catch (e) {
-            console.error('Upload failed:', e);
-            alert('上传出错，请重试');
-            img.src = originalSrc;
-        } finally {
-            img.style.opacity = '1';
-            fileInput.value = '';
-        }
-    };
-    
-    coverArea.onclick = () => fileInput.click();
-    card._coverUrl = column.cover || '';
-
-    // Content
-    const content = document.createElement('div');
-    content.className = 'card-content';
-
-    const createField = (label, value, placeholder, onInput, options = {}) => {
-        const field = document.createElement('div');
-        field.className = 'card-field';
-        field.innerHTML = `<label>${label}</label>`;
-        const input = options.multiline ? document.createElement('textarea') : document.createElement('input');
-        input.className = ['input', options.className || ''].filter(Boolean).join(' ');
-        input.value = value || '';
-        input.placeholder = placeholder;
-        if (options.multiline) {
-            input.rows = options.rows || 4;
-        }
-        if (onInput) input.oninput = () => onInput(input.value);
-        field.appendChild(input);
-        return { field, input };
-    };
-
-    const nameField = createField('名称', column.name, '专栏名称', (val) => {
-        if ((!idInput.value || idInput._isAuto) && val) {
-             if (!column.id || idInput._isAuto) {
-                  idInput.value = generateIdFromName(val);
-                  idInput._isAuto = true;
-             }
-        }
-    });
-    
-    const idField = createField('ID (自动生成)', column.id, 'unique-id');
-    const idInput = idField.input;
-    idInput.readOnly = true;
-    idInput.style.background = 'var(--bg)';
-    idInput.style.color = 'var(--muted)';
-    idInput._isAuto = !column.id;
-
-    const descField = createField('描述', column.description, '一句话描述');
-
-    content.append(nameField.field, idField.field, descField.field);
-
-    // Delete Button
-    const delBtn = document.createElement('button');
-    delBtn.className = 'card-delete-btn';
-    delBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
-    delBtn.onclick = (e) => {
-        e.stopPropagation();
-        if (confirm('确定删除该专栏？（不会自动修改文章归属）')) {
+            if (name.value && !confirm('移除「' + name.value + '」？保存后生效。')) return;
             card.remove();
+            changed(type);
+        }));
+    fields.append(controls);
+    card.append(cover, fields);
+    if (work) {
+        const drag = buildBtn('⠿', 'card-drag-handle', null);
+        drag.title = '拖动排序';
+        card.append(drag);
+    }
+    card.read = () => {
+        if (!name.value.trim()) { name.focus(); throw Error('请填写名称后再保存'); }
+        const result = { id, name:name.value.trim(), description:desc.value.trim(), cover:src };
+        if (work) {
+            result.url = url.value.trim();
+            result.status = status.value;
+            result.tags = tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean);
+            if (result.tags.some(t=>t.length>30)) { tags.focus(); throw Error('单个标签最多 30 字'); }
         }
+        return result;
     };
-
-    card.append(coverArea, content, delBtn);
-
-    card._getColumnData = () => ({
-        id: idInput.value,
-        name: nameField.input.value,
-        description: descField.input.value,
-        cover: card._coverUrl
-    });
-
     return card;
 }
 
-async function loadColumns() {
-    const grid = document.getElementById('columns-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
-    setStatus('columns-status', '加载中...');
-
-    try {
-        const res = await fetch('/api/columns');
-        const data = await res.json();
-        if (!data?.success) throw new Error(data?.message || 'FAILED');
-        const columns = Array.isArray(data.columns) ? data.columns : [];
-
-        grid.innerHTML = '';
-        columns.forEach(c => grid.appendChild(buildColumnCard(c)));
-        
-        setStatus('columns-status', '');
-    } catch {
-        setStatus('columns-status', '加载失败');
-    }
+function renderCollection(type, rows) {
+    const grid = byId(type + '-grid');
+    grid.replaceChildren(...rows.map(item=>buildCard(type, item)));
+    if (type === 'columns') {
+        columnNames.clear();
+        rows.forEach(c=>columnNames.set(c.id,c.name));
+        renderPostsTable();
+    } else enablePortfolioSorting();
 }
-
-function collectColumnsData() {
-    const grid = document.getElementById('columns-grid');
-    if (!grid) return [];
-    const cards = Array.from(grid.querySelectorAll('.admin-card'));
-    const data = cards
-        .map(c => c._getColumnData?.())
-        .filter(Boolean)
-        .filter(c => c.id && c.name);
-
-    const map = new Map();
-    data.forEach(c => {
-        if (!map.has(c.id)) map.set(c.id, c);
-    });
-    return Array.from(map.values());
-}
-
-function saveColumns() {
-    const btn = document.getElementById('btn-save-columns');
-    if (btn) btn.disabled = true;
-    setStatus('columns-status', '保存中...');
-
+async function loadCollection(type) {
+    const {key,button} = collections[type];
+    const add = byId(button), save = byId('btn-save-' + type);
+    add.disabled = save.disabled = true;
+    setStatus(type+'-status','加载中…');
     try {
-        const columns = collectColumnsData();
-        api('/api/columns', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ columns })
-        }).then(res => res.json()).then(data => {
-             if (!data?.success) throw new Error(data?.message || 'FAILED');
-             setStatus('columns-status', '已保存');
-             setTimeout(() => setStatus('columns-status', ''), 1500);
-             loadColumns();
-        }).catch(() => {
-             setStatus('columns-status', '保存失败');
-        }).finally(() => {
-             if (btn) btn.disabled = false;
+        const response = await fetch('/api/'+type);
+        const result = await response.json();
+        if (!response.ok || !Array.isArray(result[key])) throw Error();
+        renderCollection(type, result[key]);
+        add.disabled = save.disabled = false;
+        setStatus(type+'-status','');
+    } catch { setStatus(type+'-status','加载失败，请刷新页面重试。'); }
+}
+async function saveCollection(type) {
+    const {key,button} = collections[type];
+    const grid = byId(type+'-grid');
+    const add = byId(button), save = byId('btn-save-'+type);
+    try {
+        const rows = [...grid.children].map(card=>card.read());
+        grid.inert = add.disabled = save.disabled = true;
+        setStatus(type+'-status','保存中…');
+        const response = await api('/api/'+type,{
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({[key]:rows})
         });
-    } catch {
-        setStatus('columns-status', '保存失败');
-        if (btn) btn.disabled = false;
+        const result = await response.json();
+        if (!response.ok || !result.success || result[key]?.length !== rows.length) throw Error(result.message || '请重试');
+        renderCollection(type,result[key]);
+        changed(type,false);
+        loadDashboard();
+    } catch(e) { setStatus(type+'-status','保存失败，'+e.message); }
+    finally { grid.inert = add.disabled = save.disabled = false; }
+}
+
+async function boot() {
+    if (!await checkSession()) {
+        setToken('');
+        return showLogin();
     }
-}
-
-function addColumnCard() {
-    const grid = document.getElementById('columns-grid');
-    if (!grid) return;
-    grid.prepend(buildColumnCard({ id: '', name: '', description: '', cover: '' }));
-}
-
-function generateIdFromName(name) {
-    return String(name || '').trim().toLowerCase()
-        .replace(/[^a-z0-9\u4e00-\u9fa5]/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-|-$/g, '')
-        .slice(0, 50) || 'new-item-' + Date.now();
+    byId('login-panel').style.display = 'none';
+    byId('app-panel').style.display = byId('sidebar').style.display = '';
+    if (started) {
+        return Promise.all([loadDashboard(),loadComments(),loadPosts(),
+            !dirty.has('settings') && loadSettings(),
+            !dirty.has('columns') && loadCollection('columns'),
+            !dirty.has('portfolio') && loadCollection('portfolio')]);
+    }
+    const panel = location.hash.slice(1);
+    showPanel(Object.hasOwn(pageTitles,panel) ? panel : 'dashboard');
+    started = true;
+    await Promise.all([loadDashboard(),loadPosts(),loadComments(),loadSettings(),loadCollection('columns'),loadCollection('portfolio')]);
 }
 
 let activePortfolioDragCard = null;
@@ -876,6 +922,7 @@ function enablePortfolioSorting() {
         const placeAfter = event.clientY > rect.top + rect.height / 2;
         target.classList.add(placeAfter ? 'drag-over-after' : 'drag-over-before');
 
+        changed('portfolio');
         if (placeAfter) {
             grid.insertBefore(activePortfolioDragCard, target.nextSibling);
         } else {
@@ -903,264 +950,6 @@ function enablePortfolioSorting() {
     });
 }
 
-function buildPortfolioCard(item) {
-    const card = document.createElement('div');
-    card.className = 'admin-card';
-
-    // Cover
-    const coverArea = document.createElement('div');
-    coverArea.className = 'card-cover';
-    const img = document.createElement('img');
-    img.src = item.cover || '/img/default-cover.png';
-    img.onerror = () => { img.src = '/img/default-cover.png'; };
-    
-    coverArea.innerHTML = `
-        <div class="upload-hint">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span style="margin-top:4px">更换封面</span>
-        </div>
-    `;
-    coverArea.prepend(img);
-
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = 'image/*';
-    fileInput.style.display = 'none';
-    
-    fileInput.onchange = async () => {
-        const file = fileInput.files[0];
-        if (!file) return;
-        
-        const originalSrc = img.src;
-        img.style.opacity = '0.5';
-        
-        const formData = new FormData();
-        formData.append('image', file);
-        
-        try {
-            const res = await api('/api/upload-image', {
-                method: 'POST',
-                body: formData
-            });
-            const data = await res.json();
-            
-            if (res.ok && data.success) {
-                img.src = data.url;
-                card._coverUrl = data.url;
-            } else {
-                alert('上传失败: ' + (data.message || '未知错误'));
-                img.src = originalSrc;
-            }
-        } catch (e) {
-            console.error('Upload failed:', e);
-            alert('上传出错，请重试');
-            img.src = originalSrc;
-        } finally {
-            img.style.opacity = '1';
-            fileInput.value = '';
-        }
-    };
-    
-    coverArea.onclick = () => fileInput.click();
-    card._coverUrl = item.cover || '';
-
-    // Content
-    const content = document.createElement('div');
-    content.className = 'card-content';
-
-    const createField = (label, value, placeholder, onInput, options = {}) => {
-        const field = document.createElement('div');
-        field.className = 'card-field';
-        field.innerHTML = `<label>${label}</label>`;
-        const input = options.multiline ? document.createElement('textarea') : document.createElement('input');
-        input.className = ['input', options.className || ''].filter(Boolean).join(' ');
-        input.value = value || '';
-        input.placeholder = placeholder;
-        if (options.multiline) {
-            input.rows = options.rows || 4;
-        }
-        if (onInput) input.oninput = () => onInput(input.value);
-        field.appendChild(input);
-        return { field, input };
-    };
-
-    const nameField = createField('名称', item.name, '作品名称', (val) => {
-        if ((!idInput.value || idInput._isAuto) && val) {
-            // Only auto-generate if ID is empty or was previously auto-generated
-            // And if we are creating a new item (no initial ID) or it's flagged as auto
-            if (!item.id || idInput._isAuto) {
-                 idInput.value = generateIdFromName(val);
-                 idInput._isAuto = true;
-            }
-        }
-    });
-    
-    const idInput = document.createElement('input');
-    idInput.type = 'hidden';
-    idInput.value = item.id || '';
-    idInput._isAuto = !item.id; // If no ID initially, mark as auto-generated
-
-    const descField = createField('描述', item.description, '简短介绍', null, {
-        multiline: true,
-        rows: 5,
-        className: 'portfolio-desc-input'
-    });
-    const linkField = createField('链接', item.url, 'https://...');
-    const tagsField = createField('标签', Array.isArray(item.tags) ? item.tags.join(', ') : (item.tags || ''), '标签1, 标签2');
-
-    // Status
-    const statusField = document.createElement('div');
-    statusField.className = 'card-field';
-    statusField.innerHTML = `<label>状态</label>`;
-    const statusSelect = document.createElement('select');
-    statusSelect.className = 'input';
-    statusSelect.innerHTML = `
-        <option value="已上线" ${item.status === '已上线' ? 'selected' : ''}>已上线</option>
-        <option value="开发中" ${item.status === '开发中' ? 'selected' : ''}>开发中</option>
-        <option value="已下线" ${item.status === '已下线' ? 'selected' : ''}>已下线</option>
-    `;
-    statusField.appendChild(statusSelect);
-
-    content.append(nameField.field, descField.field, linkField.field, tagsField.field, statusField);
-
-    const dragHandle = document.createElement('button');
-    dragHandle.type = 'button';
-    dragHandle.className = 'card-drag-handle';
-    dragHandle.title = '拖动排序';
-    dragHandle.setAttribute('aria-label', 'drag to sort');
-    dragHandle.innerHTML = `
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="8" cy="6" r="1"></circle>
-            <circle cx="16" cy="6" r="1"></circle>
-            <circle cx="8" cy="12" r="1"></circle>
-            <circle cx="16" cy="12" r="1"></circle>
-            <circle cx="8" cy="18" r="1"></circle>
-            <circle cx="16" cy="18" r="1"></circle>
-        </svg>
-    `;
-
-    // Delete Button
-    const delBtn = document.createElement('button');
-    delBtn.className = 'card-delete-btn';
-    delBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
-    delBtn.onclick = (e) => {
-        e.stopPropagation();
-        if (confirm('确定删除该作品？')) {
-            card.remove();
-        }
-    };
-
-    card.append(coverArea, content, dragHandle, delBtn);
-
-    card._getPortfolioData = () => ({
-        id: idInput.value,
-        name: nameField.input.value,
-        description: descField.input.value,
-        cover: card._coverUrl,
-        url: linkField.input.value,
-        tags: tagsField.input.value.split(',').map(t => t.trim()).filter(Boolean),
-        status: statusSelect.value
-    });
-
-    return card;
-}
-
-async function loadPortfolio() {
-    const grid = document.getElementById('portfolio-grid');
-    if (!grid) return;
-    cleanupPortfolioDragging(grid);
-    grid.innerHTML = '';
-    setStatus('portfolio-status', '加载中...');
-
-    try {
-        const res = await fetch('/api/portfolio');
-        const data = await res.json();
-        grid.innerHTML = '';
-
-        (Array.isArray(data?.items) ? data.items : []).forEach(item => grid.appendChild(buildPortfolioCard(item)));
-        enablePortfolioSorting();
-        
-        setStatus('portfolio-status', '');
-    } catch {
-        setStatus('portfolio-status', '加载失败');
-    }
-}
-
-function collectPortfolioData() {
-    const grid = document.getElementById('portfolio-grid');
-    if (!grid) return [];
-    const cards = Array.from(grid.querySelectorAll('.admin-card'));
-    const data = cards
-        .map(c => c._getPortfolioData?.())
-        .filter(Boolean)
-        .filter(item => item.id && item.name);
-
-    const map = new Map();
-    data.forEach(item => {
-        if (!map.has(item.id)) map.set(item.id, item);
-    });
-    return Array.from(map.values());
-}
-
-async function savePortfolio() {
-    const btn = document.getElementById('btn-save-portfolio');
-    if (btn) btn.disabled = true;
-    setStatus('portfolio-status', '保存中...');
-
-    try {
-        const items = collectPortfolioData();
-        const res = await api('/api/portfolio', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items })
-        });
-        const data = await res.json();
-        if (!res.ok || !data?.success) throw new Error(data?.message || 'FAILED');
-        setStatus('portfolio-status', '已保存');
-        setTimeout(() => setStatus('portfolio-status', ''), 1500);
-        await loadPortfolio();
-    } catch {
-        setStatus('portfolio-status', '保存失败');
-    } finally {
-        if (btn) btn.disabled = false;
-    }
-}
-
-function addPortfolioCard() {
-    const grid = document.getElementById('portfolio-grid');
-    if (!grid) return;
-    grid.prepend(buildPortfolioCard({ id: '', name: '', description: '', cover: '', url: '', tags: [], status: '开发中' }));
-    enablePortfolioSorting();
-}
-
-async function boot() {
-    const loginPanel = document.getElementById('login-panel');
-    const appPanel = document.getElementById('app-panel');
-    const sidebar = document.getElementById('sidebar');
-    closeSidebar();
-    const ok = await checkSession();
-
-    if (!ok) {
-        if (loginPanel) loginPanel.style.display = '';
-        if (appPanel) appPanel.style.display = 'none';
-        if (sidebar) sidebar.style.display = 'none';
-        return;
-    }
-
-    if (loginPanel) loginPanel.style.display = 'none';
-    if (appPanel) appPanel.style.display = '';
-    if (sidebar) sidebar.style.display = '';
-    syncSidebarState();
-
-    showPanel('dashboard');
-    await loadDashboard();
-    await loadPosts();
-    await loadComments();
-    await loadSettings();
-    await loadColumns();
-    await loadPortfolio();
-}
-
 async function loadDashboard() {
     setStatus('dashboard-status', '加载中...');
     try {
@@ -1174,6 +963,10 @@ async function loadDashboard() {
         document.getElementById('dash-total-visits').textContent = overview.totalVisits || 0;
         document.getElementById('dash-pending-comments').textContent = overview.pendingComments || 0;
 
+        byId('stat-columns').textContent = overview.totalColumns;
+        byId('stat-visits').textContent = overview.totalVisits;
+        byId('stat-site-comments').textContent = overview.totalSiteComments;
+        byId('stat-post-comments').textContent = overview.totalPostComments;
         renderMainChart(data.data.postsByMonth || []);
         renderTimeline(data.data.recentPosts || [], data.data.recentComments || []);
 
@@ -1185,73 +978,19 @@ async function loadDashboard() {
 }
 
 function renderMainChart(data) {
-    const container = document.getElementById('main-chart');
-    if (!container) return;
-    container.innerHTML = '';
-
-    if (!data || data.length === 0) {
-        container.innerHTML = '<div class="empty-state">暂无数据</div>';
-        return;
-    }
-
-    // Prepare data
-    const values = data.map(d => d.count);
-    const max = Math.max(...values, 5);
-    const points = values.map((val, i) => {
-        const x = (i / (values.length - 1)) * 100;
-        const y = 100 - (val / max) * 100;
-        return `${x},${y}`;
-    }).join(' ');
-
-    // SVG Content
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('width', '100%');
-    svg.setAttribute('height', '100%');
-    svg.setAttribute('viewBox', '0 0 100 100');
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.style.overflow = 'visible';
-
-    // Gradient
-    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-    defs.innerHTML = `
-        <linearGradient id="chartGradient" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.2"/>
-            <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
-        </linearGradient>
-    `;
-    svg.appendChild(defs);
-
-    // Area path (closed)
-    const areaPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    areaPath.setAttribute('d', `M0,100 ${points.split(' ').map(p => 'L' + p).join(' ')} L100,100 Z`);
-    areaPath.setAttribute('fill', 'url(#chartGradient)');
-    areaPath.setAttribute('stroke', 'none');
-    svg.appendChild(areaPath);
-
-    // Line path
-    const linePath = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-    linePath.setAttribute('points', points);
-    linePath.setAttribute('fill', 'none');
-    linePath.setAttribute('stroke', 'var(--accent)');
-    linePath.setAttribute('stroke-width', '2');
-    linePath.setAttribute('vector-effect', 'non-scaling-stroke'); // Keep line width constant
-    svg.appendChild(linePath);
-
-    container.appendChild(svg);
-
-    // Dots (HTML Overlay to avoid SVG scaling distortion)
-    values.forEach((val, i) => {
-        const x = (i / (values.length - 1)) * 100;
-        const y = 100 - (val / max) * 100;
-        
-        const dot = document.createElement('div');
-        dot.className = 'chart-dot';
-        dot.style.left = `${x}%`;
-        dot.style.top = `${y}%`;
-        dot.title = `${data[i].month}: ${val} 篇`;
-        
-        container.appendChild(dot);
-    });
+    const chart = byId('main-chart');
+    const max = Math.max(1, ...data.map(d => d.count));
+    chart.replaceChildren(...data.map(({month,count})=>{
+        const bar = document.createElement('div');
+        bar.title = month + ' · ' + count + ' 篇';
+        const label = document.createElement('span');
+        label.textContent = Number(month.slice(-2)) + '月';
+        const column = document.createElement('b');
+        column.style.height = (count/max*80) + '%';
+        column.dataset.count = count;
+        bar.append(column,label);
+        return bar;
+    }));
 }
 
 function renderTimeline(posts, comments) {
@@ -1280,9 +1019,10 @@ function renderTimeline(posts, comments) {
             <div class="timeline-content">
                 <span class="timeline-time">${formatDateTime(item.date)}</span>
                 <span class="timeline-title">${item.title}</span>
-                <div class="timeline-desc text-truncate">${item.desc}</div>
+                <div class="timeline-desc text-truncate"></div>
             </div>
         `;
+        el.querySelector('.timeline-desc').textContent = item.desc;
         container.appendChild(el);
     });
 }
@@ -1310,15 +1050,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (refreshDashboard) refreshDashboard.addEventListener('click', loadDashboard);
 
     document.querySelectorAll('[data-goto]').forEach(btn => {
-        btn.addEventListener('click', () => showPanel(btn.getAttribute('data-goto')));
+        btn.addEventListener('click', () => {
+            byId('comments-status').value = 'pending';
+            showPanel(btn.dataset.goto);
+        });
     });
 
-    const loginBtn = document.getElementById('btn-login');
-    if (loginBtn) loginBtn.addEventListener('click', login);
-    const pwdEl = document.getElementById('admin-password');
-    if (pwdEl) pwdEl.addEventListener('keypress', e => {
-        if (e.key === 'Enter') login();
-    });
+    byId('login-form').onsubmit = login;
 
     const logoutBtn = document.getElementById('btn-logout');
     if (logoutBtn) logoutBtn.addEventListener('click', logout);
@@ -1365,82 +1103,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const saveSettings = document.getElementById('btn-save-settings');
     if (saveSettings) saveSettings.addEventListener('click', saveSettingsHandler);
 
-    // Avatar Uploader Logic
-    const avatarUploader = document.getElementById('avatar-uploader');
-    const avatarInput = document.getElementById('avatar-file-input');
-    if (avatarUploader && avatarInput) {
-        avatarUploader.addEventListener('click', () => avatarInput.click());
-        avatarInput.addEventListener('change', async (e) => {
-             const file = e.target.files?.[0];
-             if (!file) return;
-             
-             // Visual feedback
-             const img = document.getElementById('cfg-owner-avatar-img');
-             const originalSrc = img ? img.src : '';
-             if (img) img.style.opacity = '0.5';
-
-             const url = await uploadImage(file);
-             
-             if (img) img.style.opacity = '1';
-             
-             if (url) {
-                 const input = document.getElementById('cfg-owner-avatar');
-                 if (img) img.src = url;
-                 if (input) input.value = url;
-             } else if (img) {
-                 img.src = originalSrc;
-             }
-             e.target.value = '';
-        });
-    }
-
-    // Keep existing image picker for other fields if any
-    document.querySelectorAll('.btn-select-image').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const target = btn.getAttribute('data-target');
-            const preview = btn.getAttribute('data-preview');
-            openImagePicker(target, preview);
-        });
-    });
-
-    const closePickerBtn = document.getElementById('close-image-picker');
-    if (closePickerBtn) closePickerBtn.addEventListener('click', closeImagePicker);
-
-    const imagePickerModal = document.getElementById('image-picker-modal');
-    if (imagePickerModal) {
-        imagePickerModal.addEventListener('click', (e) => {
-            if (e.target === imagePickerModal) closeImagePicker();
-        });
-    }
-
-    const uploadInput = document.getElementById('image-upload-input');
-    if (uploadInput) {
-        uploadInput.addEventListener('change', async (e) => {
-            const file = e.target.files?.[0];
-            if (!file) return;
-            
-            const url = await uploadImage(file);
-            if (url) {
-                const activeTarget = document.querySelector('.btn-select-image.active');
-                if (activeTarget) {
-                    const targetInputId = activeTarget.getAttribute('data-target');
-                    const previewId = activeTarget.getAttribute('data-preview');
-                    selectImage(url, targetInputId, previewId);
-                }
-            }
-            e.target.value = '';
-        });
-    }
-
-    const addColumnBtn = document.getElementById('btn-add-column');
-    if (addColumnBtn) addColumnBtn.addEventListener('click', addColumnCard);
-    const saveColumnsBtn = document.getElementById('btn-save-columns');
-    if (saveColumnsBtn) saveColumnsBtn.addEventListener('click', saveColumns);
-
-    const addPortfolioBtn = document.getElementById('btn-add-portfolio');
-    if (addPortfolioBtn) addPortfolioBtn.addEventListener('click', addPortfolioCard);
-    const savePortfolioBtn = document.getElementById('btn-save-portfolio');
-    if (savePortfolioBtn) savePortfolioBtn.addEventListener('click', savePortfolio);
+    bindEditors();
 
     boot();
 });
@@ -1448,6 +1111,8 @@ document.addEventListener('DOMContentLoaded', () => {
 let settingsData = null;
 
 async function loadSettings() {
+    byId('btn-save-settings').disabled = true;
+    qs('.settings-grid').inert = true;
     setStatus('settings-status', '加载中...');
     try {
         const res = await api('/api/admin/settings');
@@ -1466,13 +1131,13 @@ async function loadSettings() {
 
         setFieldValue('cfg-owner-name', owner.name);
         setFieldValue('cfg-owner-title', owner.title);
-        
+
         // Handle Avatar specifically
         const avatarInput = document.getElementById('cfg-owner-avatar');
         const avatarImg = document.getElementById('cfg-owner-avatar-img');
         if (avatarInput) avatarInput.value = owner.avatar || '';
-        if (avatarImg) avatarImg.src = owner.avatar || '/img/default-avatar.png';
-        
+        if (avatarImg) avatarImg.src = owner.avatar || '/img/head.jpg';
+
         setFieldValue('cfg-owner-bio', owner.bio);
 
         setFieldValue('cfg-social-github', social.github?.url);
@@ -1492,9 +1157,10 @@ async function loadSettings() {
         document.getElementById('stat-post-comments').textContent = stats.postComments || 0;
 
         updateEnvStatus('env-deepseek', env.DEEPSEEK_API_KEY);
-        updateEnvStatus('env-doubao-image', env.DOUBAO_IMAGE_API_KEY);
-        updateEnvStatus('env-r2', env.R2_BUCKET_NAME);
+        updateEnvStatus('env-r2', env.imageStorage);
         updateEnvStatus('env-admin-pw', env.ADMIN_PASSWORD);
+        byId('btn-save-settings').disabled = false;
+        qs('.settings-grid').inert = false;
 
         setStatus('settings-status', '');
     } catch (e) {
@@ -1506,27 +1172,7 @@ async function loadSettings() {
 function setFieldValue(id, value) {
     const el = document.getElementById(id);
     if (el) el.value = value || '';
-    // No longer using updateImagePreview for general fields as avatar is handled separately
-}
 
-function updateImagePreview(inputId, url) {
-    // Deprecated for avatar, kept if needed for other image pickers
-    const previewMap = {
-        'cfg-owner-avatar': 'avatar-preview'
-    };
-    const previewId = previewMap[inputId];
-    if (!previewId) return;
-    
-    const preview = document.getElementById(previewId);
-    if (!preview) return;
-    
-    const img = preview.querySelector('img');
-    if (img && url) {
-        img.src = url;
-        img.style.display = '';
-    } else if (img) {
-        img.style.display = 'none';
-    }
 }
 
 function getFieldValue(id) {
@@ -1550,6 +1196,8 @@ function updateEnvStatus(id, value) {
 }
 
 async function saveSettingsHandler() {
+    byId('btn-save-settings').disabled = true;
+    qs('.settings-grid').inert = true;
     setStatus('settings-status', '保存中...');
 
     const config = {
@@ -1586,97 +1234,97 @@ async function saveSettingsHandler() {
         const data = await res.json();
         if (!res.ok || !data?.success) throw new Error(data?.message || 'FAILED');
 
-        setStatus('settings-status', '保存成功');
-        setTimeout(() => setStatus('settings-status', ''), 2000);
+        settingsData.config = data.config;
+        setFieldValue('cfg-seo-siteurl', data.config.seo.siteUrl);
+        setFieldValue('cfg-social-email', data.config.social.email.url);
+        setFieldValue('cfg-owner-name', data.config.owner.name);
+        changed('settings', false);
     } catch (e) {
-        console.error(e);
-        setStatus('settings-status', '保存失败');
+        setStatus('settings-status', '保存失败，' + e.message);
+    } finally {
+        byId('btn-save-settings').disabled = false;
+        qs('.settings-grid').inert = false;
     }
 }
 
-let imagePickerCallback = null;
-
-function openImagePicker(targetInputId, previewId) {
-    const modal = document.getElementById('image-picker-modal');
-    if (modal) {
-        modal.classList.add('open');
-        loadImages(targetInputId, previewId);
-    }
-}
-
-function closeImagePicker() {
-    const modal = document.getElementById('image-picker-modal');
-    if (modal) modal.classList.remove('open');
-    imagePickerCallback = null;
-}
-
-async function loadImages(targetInputId, previewId) {
-    const grid = document.getElementById('image-grid');
-    if (!grid) return;
-    grid.innerHTML = '<div class="loading">加载中...</div>';
-
+let onImage;
+async function chooseImage(callback) {
+    onImage = callback;
+    const modal = byId('image-picker-modal');
+    const grid = byId('image-grid');
+    modal.classList.add('open');
+    byId('close-image-picker').focus();
+    setStatus('upload-status','');
+    grid.textContent = '读取图片中…';
     try {
         const res = await api('/api/images');
         const data = await res.json();
-        if (!res.ok || !data?.success) throw new Error(data?.message || 'FAILED');
-
-        grid.innerHTML = '';
-        const images = data.data || [];
-
-        if (images.length === 0) {
-            grid.innerHTML = '<div class="empty-state">暂无图片</div>';
-            return;
+        if (!res.ok || !data.success) throw Error();
+        grid.replaceChildren();
+        for (const file of data.data) {
+            const btn = buildBtn('', 'image-item',()=>finishImage(file.url));
+            btn.className = 'image-item';
+            btn.title = file.name;
+            const img = document.createElement('img');
+            img.src = file.url;
+            img.alt = file.name;
+            img.loading = 'lazy';
+            btn.append(img);
+            grid.append(btn);
         }
-
-        images.forEach(img => {
-            const item = document.createElement('div');
-            item.className = 'image-item';
-            item.innerHTML = `
-                <div class="image-thumb">
-                    <img src="${img.url}" alt="${img.name}" loading="lazy">
-                </div>
-                <div class="image-name">${img.name}</div>
-            `;
-            item.onclick = () => selectImage(img.url, targetInputId, previewId);
-            grid.appendChild(item);
-        });
-    } catch (e) {
-        console.error(e);
-        grid.innerHTML = '<div class="empty-state">加载失败</div>';
-    }
+        if (!data.data.length) grid.textContent='暂无本地图片';
+    } catch { grid.textContent='图片库读取失败'; }
 }
-
-function selectImage(url, targetInputId, previewId) {
-    const input = document.getElementById(targetInputId);
-    if (input) {
-        input.value = url;
-        updateImagePreview(targetInputId, url);
-    }
+function closeImagePicker() {
+    byId('image-picker-modal').classList.remove('open');
+    onImage = null;
+}
+function finishImage(url) {
+    onImage?.(url);
     closeImagePicker();
 }
-
-async function uploadImage(file) {
-    const statusEl = document.getElementById('upload-status');
-    if (statusEl) statusEl.textContent = '上传中...';
-
-    const formData = new FormData();
-    formData.append('image', file);
-
-    try {
-        const res = await api('/upload-image', {
-            method: 'POST',
-            body: formData
-        });
-        const data = await res.json();
-        if (!res.ok || !data?.success) throw new Error(data?.message || 'FAILED');
-
-        if (statusEl) statusEl.textContent = '上传成功';
-        setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 2000);
-        
-        return data.url;
-    } catch (e) {
-        console.error(e);
-        if (statusEl) statusEl.textContent = '上传失败';
-        return null;
+function bindEditors() {
+    const avatar = byId('avatar-uploader');
+    avatar.onclick = () => chooseImage(url=>{
+        byId('cfg-owner-avatar').value = url;
+        byId('cfg-owner-avatar-img').src = url;
+        changed('settings');
+    });
+    const modal = byId('image-picker-modal');
+    byId('close-image-picker').onclick = closeImagePicker;
+    modal.onclick = e=>{ if (e.target === modal) closeImagePicker(); };
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeImagePicker(); });
+    byId('image-upload-input').onchange = async e=>{
+        const file = e.target.files[0];
+        if (!file) return;
+        const target = onImage;
+        const form = new FormData();
+        form.append('image',file);
+        e.target.disabled = true;
+        setStatus('upload-status','上传中…');
+        try {
+            const result = await (await api('/api/upload-image',{method:'POST',body:form})).json();
+            if (!result.success) throw Error(result.message);
+            if (target && target===onImage) finishImage(result.url);
+        } catch(err) { setStatus('upload-status','上传失败，'+err.message); }
+        finally { e.target.disabled = false; e.target.value=''; }
+    };
+    for (const [type, {button}] of Object.entries(collections)) {
+        const grid = byId(type+'-grid');
+        byId(button).onclick = ()=>{
+            const card = buildCard(type);
+            grid.prepend(card);
+            card.querySelector('input').focus();
+            changed(type);
+        };
+        byId('btn-save-'+type).onclick = ()=>saveCollection(type);
+        grid.oninput = ()=>changed(type);
     }
+    document.querySelector('.settings-grid').oninput = ()=>changed('settings');
+    const limits = {'cfg-owner-name':50,'cfg-owner-title':100,'cfg-owner-bio':200,'cfg-footer-copyright':200,'cfg-seo-siteurl':200};
+    document.querySelectorAll('.settings-grid .input').forEach(el=>el.maxLength=limits[el.id] || 500);
+    document.querySelectorAll('.form-row').forEach(row=>{
+        const input = row.querySelector('.input');
+        if(input) row.querySelector('label').htmlFor = input.id;
+    });
 }

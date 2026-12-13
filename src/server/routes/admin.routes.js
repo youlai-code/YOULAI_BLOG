@@ -1,11 +1,28 @@
 const express = require('express');
 const router = express.Router();
-const { requireAdmin } = require('../middlewares/auth');
+const { requireAdmin, revokeToken, getAdminTokenFromReq } = require('../middlewares/auth');
 const { asyncHandler } = require('../middlewares/errorHandler');
 const adminService = require('../services/admin.service');
 const commentsService = require('../services/comments.service');
 const postsService = require('../services/posts.service');
 const configService = require('../services/config.service');
+
+router.get('/session', (req, res) => {
+    res.set('Cache-Control','no-store').json({
+        configured: adminService.configured(),
+        canSetup: adminService.canSetup(req)
+    });
+});
+
+router.post('/setup', asyncHandler(async (req, res) => {
+    const { token } = await adminService.setup(req);
+    res.json({ success: true, token });
+}));
+
+router.post('/logout', requireAdmin, (req, res) => {
+    revokeToken(getAdminTokenFromReq(req));
+    res.json({ success: true });
+});
 
 router.post('/login', asyncHandler(async (req, res) => {
     const { token } = await adminService.login(req.body?.password);
@@ -20,7 +37,7 @@ router.get('/comments', requireAdmin, asyncHandler(async (req, res) => {
     const scope = String(req.query.scope || 'all');
     const status = String(req.query.status || 'pending');
     const postId = String(req.query.postId || '').trim();
-    
+
     const data = await commentsService.getAdminComments(scope, status, postId);
     res.json({ success: true, data });
 }));
@@ -30,7 +47,7 @@ router.post('/comments/moderate', requireAdmin, asyncHandler(async (req, res) =>
     const action = String(req.body?.action || '').trim();
     const commentId = String(req.body?.commentId || '').trim();
     const postId = String(req.body?.postId || '').trim();
-    
+
     await commentsService.moderateComment(scope, commentId, action, postId || null);
     res.json({ success: true });
 }));

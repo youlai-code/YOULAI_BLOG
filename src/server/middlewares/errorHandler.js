@@ -1,5 +1,6 @@
 function errorHandler(err, req, res, next) {
-    console.error('[Error]', err);
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success:false, message:'图片不能超过 5 MB' });
+    if (!err.status || err.status >= 500) console.error('[Error]', err);
 
     if (res.headersSent) {
         return next(err);

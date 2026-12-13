@@ -4,7 +4,6 @@ const db = require('../db');
 
 const DATA_DIR = path.join(__dirname, '../../data');
 const COMMENTS_FILE = path.join(DATA_DIR, 'comments.json');
-const ENV_FILE = path.join(__dirname, '../../.env');
 
 async function readJsonFile(filePath, defaultValue) {
     try {
@@ -79,12 +78,12 @@ async function getComments() {
     try {
         // 从数据库读取所有评论
         const rows = db.prepare('SELECT * FROM comments ORDER BY createdAt DESC').all();
-        
+
         const result = { site: [], posts: {} };
-        
+
         // 构建评论映射，用于关联回复
         const commentMap = {};
-        
+
         rows.forEach(row => {
             const comment = {
                 id: row.id,
@@ -95,13 +94,13 @@ async function getComments() {
                 status: row.status,
                 replies: []
             };
-            
+
             if (row.postId) {
                 comment.postId = row.postId;
             }
-            
+
             commentMap[row.id] = comment;
-            
+
             if (row.parentId) {
                 // 这是回复，关联到父评论
                 const parent = commentMap[row.parentId];
@@ -119,7 +118,7 @@ async function getComments() {
                 result.posts[row.postId].push(comment);
             }
         });
-        
+
         return result;
     } catch (e) {
         console.error('DB Error getComments:', e);
@@ -184,42 +183,9 @@ async function incrementVisit() {
     }
 }
 
-async function getEnvTemplate() {
-    const envExample = {
-        DEEPSEEK_API_KEY: '',
-        DOUBAO_IMAGE_API_KEY: '',
-        DOUBAO_IMAGE_ENDPOINT: '',
-        DOUBAO_IMAGE_MODEL: '',
-        R2_ACCOUNT_ID: '',
-        R2_ACCESS_KEY_ID: '',
-        R2_SECRET_ACCESS_KEY: '',
-        R2_BUCKET_NAME: '',
-        R2_PUBLIC_DOMAIN: '',
-        ADMIN_PASSWORD: '',
-        SITE_URL: '',
-        BASE_DOMAIN: '',
-        PORT: ''
-    };
-    
-    try {
-        const raw = await fs.readFile(ENV_FILE, 'utf8');
-        const lines = raw.split('\n');
-        lines.forEach(line => {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) return;
-            const eqIdx = trimmed.indexOf('=');
-            if (eqIdx === -1) return;
-            const key = trimmed.slice(0, eqIdx).trim();
-            const value = trimmed.slice(eqIdx + 1).trim();
-            if (key in envExample) {
-                envExample[key] = value;
-            }
-        });
-    } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
-    }
-    
-    return envExample;
+async function getSiteUrl() {
+    const config = await getConfig();
+    return config.seo?.siteUrl || process.env.SITE_URL || 'https://youlainote.cn';
 }
 
 function normalizeText(input, maxLen) {
@@ -288,6 +254,6 @@ module.exports = {
     deleteComment,
     getVisits,
     incrementVisit,
-    getEnvTemplate,
+    getSiteUrl,
     normalizeConfig
 };

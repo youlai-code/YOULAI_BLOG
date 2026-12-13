@@ -18,12 +18,10 @@
 
     <link rel="stylesheet" href="/css/markdown.css">
     <link rel="stylesheet" href="/css/components.css">
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Bangers&family=Noto+Sans+SC:wght@400;700;900&display=swap');
-    </style>
+    <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
 
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-okaidia.min.css" rel="stylesheet" />
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/toolbar/prism-toolbar.min.css"
+    <link href="/vendor/prismjs/prism-okaidia.min.css" rel="stylesheet" />
+    <link href="/vendor/prismjs/prism-toolbar.min.css"
         rel="stylesheet" />
 
     <style>
@@ -262,17 +260,16 @@
     </script>
     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 
+    <link rel="stylesheet" href="/css/ink.css">
 </head>
 
-<body>
+<body class="reading">
 
     <div id="loading-screen">
         <div class="loading-text">加载中...</div>
     </div>
 
-    <nav class="mini-nav">
-        <a href="/" class="home-btn"><span> < 返回主页</span></a>
-    </nav>
+    <script src="/js/index.js"></script>
 
     <div id="error-container" style="display:none;"></div>
 
@@ -321,16 +318,16 @@
         </main>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="/vendor/marked/marked.min.js"></script>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-csharp.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-json.min.js"></script>
+    <script src="/vendor/prismjs/prism.js"></script>
+    <script src="/vendor/prismjs/prism-csharp.min.js"></script>
+    <script src="/vendor/prismjs/prism-bash.min.js"></script>
+    <script src="/vendor/prismjs/prism-json.min.js"></script>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/toolbar/prism-toolbar.min.js"></script>
+    <script src="/vendor/prismjs/prism-toolbar.min.js"></script>
     <script
-        src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/copy-to-clipboard/prism-copy-to-clipboard.min.js"></script>
+        src="/vendor/prismjs/prism-copy-to-clipboard.min.js"></script>
 
     <script>
         document.addEventListener('DOMContentLoaded', () => {
@@ -406,12 +403,11 @@
                         metaDesc.setAttribute('content', descText || pageTitle);
                     }
                     
-                    // 如果 Frontmatter 有标题且正文没 H1，可以考虑手动插入标题 (可选)
-                    // if (metadata.title && !h1) {
-                    //     const titleEl = document.createElement('h1');
-                    //     titleEl.innerText = metadata.title;
-                    //     renderArea.prepend(titleEl);
-                    // }
+                    if (!h1 && metadata.title) {
+                        const title = document.createElement("h1");
+                        title.textContent = pageTitle;
+                        renderArea.prepend(title);
+                    }
 
                     // 2. 【新】修正图片路径
                     // MD里写 ![xx](img/1.png) -> 浏览器解析为 root/img/1.png (错)
@@ -426,7 +422,7 @@
                     });
 
                     // 3. 代码高亮 & 复制按钮
-                    Prism.highlightAll();
+                    window.Prism?.highlightAll();
 
                     // 4. 【新】渲染数学公式 (MathJax)
                     if (window.MathJax && window.MathJax.typesetPromise) {
@@ -440,7 +436,7 @@
 
                     // 6. 显示内容
                     loadingScreen.style.opacity = '0';
-                    setTimeout(() => loadingScreen.remove(), 500);
+                    setTimeout(() => loadingScreen.remove(), 160);
                     contentArea.style.opacity = '1';
 
                     initPostComments(postId);

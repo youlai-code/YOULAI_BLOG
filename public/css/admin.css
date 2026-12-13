@@ -1803,11 +1803,11 @@ a:hover {
     .image-grid {
         grid-template-columns: repeat(3, 1fr);
     }
-    
+
     .image-picker-field {
         flex-direction: column;
     }
-    
+
     .image-preview {
         width: 100%;
         height: 120px;
@@ -1838,3 +1838,113 @@ a:hover {
     transform: translate(-50%, -50%) scale(1.4);
     background: var(--accent);
 }
+
+/* Management workspace */
+:root {
+    --accent:#2356bd;
+    --accent-hover:#17449f;
+    --bg:#f4f6fa;
+    --sidebar-bg:#172133;
+    --sidebar-text:#c3cedf;
+    --muted:#53647b;
+    --danger:#bb2c36;
+    --success:#147044;
+    --warning:#91500a;
+    --radius-sm:6px;
+    --radius-lg:12px;
+    --shadow-card:0 1px 3px #14233a09;
+}
+[hidden]{display:none!important}
+body{background:var(--bg)}
+button,input,select,textarea{font-family:inherit}
+button{cursor:pointer}
+.sidebar,.sidebar-link.active,.admin-card:hover{box-shadow:none}
+.sidebar-brand .brand,.login-brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700}
+.brand img,.login-brand img{width:30px;height:30px;border-radius:7px}
+.sidebar-link{min-height:43px}
+.sidebar-link.active{background:#ffffff18;box-shadow:inset 3px 0 #7daaff}
+.sidebar-link.dirty:after{content:"";margin-left:auto;background:#ffbd55;width:7px;height:7px;border-radius:50%}
+.main-content,.panel,.chart-card-modern,.admin-card,.settings-section{min-width:0}
+.main-body{max-width:1500px;margin:auto}
+.main-header{min-height:64px;background:white}
+.btn:hover,.sidebar-link:hover,.admin-card:hover{transform:none}
+.btn:not(.btn-primary,.btn-danger):not(.sidebar-footer .btn){border-color:#d5dce7;background:white}
+.panel .btn:hover:not(.btn-primary,.btn-danger){background:#eef3fc}
+.btn-primary,.btn-primary:hover{box-shadow:none}
+.panel-head h2{font-size:16px}
+.status:empty{min-height:0;margin:0;padding:0}
+.status:not(:empty){font-size:14px;padding-bottom:12px;color:#3e526d}
+.input{background:white;border:1px solid #cdd6e3;min-width:0}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #2356bd16}
+#login-panel.panel{
+    min-height:auto;width:min(414px,92%);max-width:none;margin:auto;align-items:stretch;
+    text-align:left;padding:36px;box-shadow:0 12px 48px #1a335611;
+}
+.login-brand{font-size:15px;margin-bottom:26px}
+#login-panel h2{font-size:23px;margin-bottom:8px}
+#login-panel .muted{font-size:14px;line-height:1.7;margin-bottom:20px}
+#login-form{display:grid;gap:14px}
+#login-form .input,#btn-login{height:44px;font-size:15px}
+#login-panel #login-status{padding:0;color:var(--danger);text-align:left}
+#login-panel>div:last-child{margin-top:18px!important;text-align:left!important}
+#login-panel a.btn{font-weight:400;padding-left:0;border:0}
+.dashboard-grid,.card-grid,.settings-grid,.posts-tools,.panel-body>.settings-grid{margin-top:18px}
+.dashboard-grid,.dashboard-content-row{gap:14px}
+.stat-card-modern,.chart-card-modern,.admin-card{border:1px solid #dfe5ef;border-radius:10px}
+.stat-card-modern{padding:18px;flex-direction:row-reverse;align-items:center;text-align:left}
+.stat-card-modern .stat-icon{width:38px;height:38px;background:#ecf3ff;margin:0}
+.stat-card-modern .stat-value{font-size:26px;font-variant-numeric:tabular-nums}
+.stat-card-modern .stat-label{margin-top:6px}
+.stat-card-modern.highlight{background:#fff9ee;border-color:#f3dcac}
+.stat-card-modern.highlight:hover{border-color:#c78214}
+.stat-card-modern.highlight .stat-icon{background:#fceac6;color:#935003}
+.stat-card-modern.highlight .stat-value,.stat-card-modern.highlight .stat-label{color:#824608}
+.chart-card-modern .subhead,.settings-section .subhead{font-size:15px;color:var(--text)}
+#main-chart{display:flex;gap:4px;font-size:12px;color:var(--muted);margin:14px 0 22px;border-bottom:1px solid #d7deea;background:repeating-linear-gradient(to top,#f0f3f8 0 1px,transparent 1px 25%)}
+#main-chart>div{display:flex;flex:1;align-items:end;justify-content:center;position:relative}
+#main-chart b{display:block;width:55%;min-height:2px;position:relative;background:#416ed1;border-radius:3px 3px 0 0}
+#main-chart b:before{content:attr(data-count);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);color:#30476c;padding-bottom:4px}
+#main-chart span{position:absolute;top:103%;white-space:nowrap}
+.card-grid:empty{display:block;padding:48px 10px;text-align:center;color:var(--muted)}
+#portfolio-grid:empty:after{content:"还没有作品，点击「新增作品」开始。"}
+#columns-grid:empty:after{content:"还没有专栏，点击「新增专栏」开始。"}
+.card-grid{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:16px}
+.card-cover{aspect-ratio:auto;height:125px;border:0}
+.card-cover .upload-hint{opacity:1;height:auto;top:auto;bottom:0;padding:7px;background:#142239aa}
+.card-cover img[hidden]+.upload-hint{top:0;background:#f0f4fa;color:var(--accent);font-size:14px}
+.card-content .input,.reply-box .input{display:block;width:100%;max-width:none;margin-top:5px}
+.card-field{font-size:13px;color:var(--muted)}
+.card-controls{display:flex;gap:4px;flex-wrap:wrap;margin-top:auto}
+.card-controls .btn{padding:6px 8px}
+.admin-card .card-drag-handle{opacity:1;transform:none}
+.settings-grid .settings-section{background:#fafbfd}
+.settings-grid{padding:0;margin:0}
+.avatar-uploader{border:0}
+.image-item img{width:100%;height:100%;object-fit:cover}
+#image-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
+#image-grid button{aspect-ratio:1;min-width:0}
+.comment-main,.comment-user-info,.comment-text,.admin-reply{overflow-wrap:anywhere;min-width:0}
+.comment-actions{display:flex;align-items:center;flex-wrap:wrap}
+.admin-reply{margin-top:12px;background:var(--bg);padding:12px;white-space:pre-wrap;font-size:14px;border-left:3px solid #9baeda}
+.admin-reply .btn{display:block;margin-top:8px;padding:5px 8px}
+.reply-box textarea{margin-bottom:10px}
+@media(max-width:1100px){
+    .dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .dashboard-content-row{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+    .dashboard-grid,.dashboard-content-row,.card-grid{padding-inline:12px;gap:10px}
+    .stat-card-modern,.chart-card-modern{padding:14px}
+    .stat-card-modern .stat-icon{display:none}
+    .stat-card-modern .stat-value{font-size:22px}
+    .panel-actions{flex-wrap:wrap}
+    .comment-header{flex-wrap:wrap}
+    #main-chart{gap:1px;font-size:10px}
+    #main-chart>div:nth-child(even) span{top:111%}
+    #main-chart{margin-bottom:36px}
+    .settings-section{padding:12px}
+    #login-panel.panel{padding:24px}
+}
+
+.status.failed{color:var(--danger)}
+#login-panel [hidden]{display:none}

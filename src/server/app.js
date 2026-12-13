@@ -22,7 +22,7 @@ function createApp() {
         try {
             const baseDomain = process.env.BASE_DOMAIN || 'youlainote.cn';
             const postId = extractPostIdFromSubdomain(req.hostname, baseDomain);
-            
+
             if (postId) {
                 const html = await postsService.renderPostPage(req, postId);
                 if (html) {
@@ -49,6 +49,9 @@ function createApp() {
         }
     });
 
+    app.get('/robots.txt', async (req, res) => {
+        res.type('text').send('User-agent: *\nAllow: /\nSitemap: ' + await configService.getSiteUrl() + '/sitemap.xml\n');
+    });
     app.use(express.static(PUBLIC_DIR));
 
     app.get('/posts.json', (req, res) => {
@@ -56,8 +59,8 @@ function createApp() {
         res.json(posts);
     });
 
-    app.get('/sitemap.xml', (req, res) => {
-        const baseUrl = process.env.SITE_URL || 'https://youlainote.cn';
+    app.get('/sitemap.xml', async (req, res) => {
+        const baseUrl = await configService.getSiteUrl();
         const xml = postsService.generateSitemap(baseUrl);
         res.header('Content-Type', 'application/xml');
         res.send(xml);
@@ -142,7 +145,7 @@ function createApp() {
                 return next(e);
             }
         }
-        
+
         next();
     });
 

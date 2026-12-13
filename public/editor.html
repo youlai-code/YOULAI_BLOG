@@ -15,11 +15,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Noto+Sans+SC:wght@400;500;600;700;900&display=swap" rel="stylesheet">
 
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="/vendor/marked/marked.min.js"></script>
 
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-okaidia.min.css" rel="stylesheet" />
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-csharp.min.js"></script>
+    <link href="/vendor/prismjs/prism-okaidia.min.css" rel="stylesheet" />
+    <script src="/vendor/prismjs/prism.js"></script>
+    <script src="/vendor/prismjs/prism-csharp.min.js"></script>
     <script>
         fetch('config.json')
              .then(res => res.json())
@@ -159,7 +159,7 @@
             <!-- 底部 AI 生成按钮 -->
             <div class="meta-panel-footer">
                 <button onclick="aiAutoFill()" class="ai-generate-btn">
-                    <span>AI生成</span>
+                    <span>AI 生成标题、摘要和标签</span>
                 </button>
             </div>
         </div>

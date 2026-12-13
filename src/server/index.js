@@ -9,7 +9,7 @@ r2Service.initR2Client();
 
 const app = createApp();
 
-app.listen(PORT, () => {
+app.listen(PORT, process.env.BLOG_HOST || undefined, () => {
     console.log('----------------------------------------------------------');
     console.log('   🃏 YOULAI NOTE | P5R 风格个人技术博客系统启动成功！');
     console.log('----------------------------------------------------------');

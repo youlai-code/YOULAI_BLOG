@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 
-const adminTokens = new Map();
+const revoked = new Map();
+const runtimeSecret = crypto.randomBytes(32);
 const TOKEN_VERSION = 'v1';
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 
@@ -15,7 +16,7 @@ function getAdminPassword() {
 function getTokenSecret() {
     const fromEnv = String(process.env.ADMIN_TOKEN_SECRET || '').trim();
     if (fromEnv) return fromEnv;
-    return getAdminPassword() || 'youlai-admin-token-secret';
+    return getAdminPassword() || runtimeSecret;
 }
 
 function toBase64Url(input) {
@@ -83,7 +84,6 @@ function issueAdminToken() {
     const payloadPart = toBase64Url(JSON.stringify(payload));
     const signature = signPayload(payloadPart);
     const token = `${TOKEN_VERSION}.${payloadPart}.${signature}`;
-    adminTokens.set(token, { expiresAt });
     return token;
 }
 
@@ -104,16 +104,7 @@ function requireAdmin(req, res, next) {
         return res.status(401).json({ success: false, message: 'UNAUTHORIZED' });
     }
 
-    // Backward compatibility for old in-memory tokens.
-    const legacy = adminTokens.get(token);
-    if (legacy) {
-        if (Date.now() > legacy.expiresAt) {
-            adminTokens.delete(token);
-            return res.status(401).json({ success: false, message: 'TOKEN_EXPIRED' });
-        }
-        return next();
-    }
-
+    if (revoked.has(token)) return res.status(401).json({ success: false, message: 'UNAUTHORIZED' });
     const signed = verifySignedToken(token);
     if (!signed.ok) {
         return res.status(401).json({
@@ -126,7 +117,9 @@ function requireAdmin(req, res, next) {
 }
 
 function revokeToken(token) {
-    adminTokens.delete(token);
+    const signed = verifySignedToken(token);
+    if (signed.ok) revoked.set(token, signed.expiresAt);
+    for (const [key, exp] of revoked) if (exp < Date.now()) revoked.delete(key);
 }
 
 module.exports = {

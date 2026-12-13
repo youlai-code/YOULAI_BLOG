@@ -1,6 +1,6 @@
 # YOULAI NOTE | 又来的技术笔记
 
-[![Node.js](https://img.shields.io/badge/Node.js-v18%2B-43853d.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-v24%2B-43853d.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Express](https://img.shields.io/badge/Express-v5.0-000000.svg?style=flat-square&logo=express&logoColor=white)](https://expressjs.com/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -10,6 +10,17 @@
 🌐 **开源地址**：[https://github.com/youlai-code/YOULAI_BLOG](https://github.com/youlai-code/YOULAI_BLOG)
 
 ---
+
+## 本地管理
+
+使用 Node.js 24 执行 npm ci。用 PowerShell 在项目目录启动本机模式。
+
+    $env:BLOG_HOST = '127.0.0.1'
+    npm start
+
+打开 [管理后台](http://127.0.0.1:3000/admin.html)。首次使用可在本机设置密码。密码以加盐哈希保存在 SQLite 中，仅本机模式使用。服务器配置 ADMIN_PASSWORD 时优先使用该密码。
+
+图片默认写入 public/uploads，完整配置 R2 后新增图片上传到云端。本地备份包含文章、数据库和本地上传的图片。删除文章会一并删除其评论。
 
 ## 项目简介
 
@@ -23,7 +34,7 @@
 | :--- | :--- |
 | **P5R 视觉风格** | 深度复刻红黑黄配色、动态遮罩、倾斜UI与独特的字体排印 |
 | **沉浸式写作** | 内置 Markdown 编辑器，支持实时预览、代码高亮与数学公式 |
-| **AI 灵感辅助** | 集成 DeepSeek API，一键生成文章标题、摘要与智能标签 |
+| **AI 灵感辅助** | 集成 DeepSeek API，登录后在编辑器输入至少 50 字正文，一键生成标题、摘要和标签。需在根目录 .env 设置 DEEPSEEK_API_KEY |
 | **全端适配** | 响应式布局，无论在桌面大屏还是移动端都能完美呈现 |
 | **纯粹技术栈** | 原生 JavaScript + CSS3 打造，无繁重框架依赖，极速加载 |
 | **模块化架构** | 清晰的分层设计，易于维护和扩展 |

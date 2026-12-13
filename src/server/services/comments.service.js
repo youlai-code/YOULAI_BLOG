@@ -7,18 +7,18 @@ async function getSiteComments(status = 'approved') {
         let rows;
         if (status === 'all') {
             rows = db.prepare(`
-                SELECT * FROM comments 
-                WHERE type = 'site' AND parentId IS NULL 
+                SELECT * FROM comments
+                WHERE type = 'site' AND parentId IS NULL
                 ORDER BY createdAt DESC
             `).all();
         } else {
             rows = db.prepare(`
-                SELECT * FROM comments 
+                SELECT * FROM comments
                 WHERE type = 'site' AND parentId IS NULL AND status = ?
                 ORDER BY createdAt DESC
             `).all(status);
         }
-        
+
         return rows.map(row => ({
             id: row.id,
             name: row.name,
@@ -36,11 +36,11 @@ async function getSiteComments(status = 'approved') {
 function getReplies(parentId) {
     try {
         const rows = db.prepare(`
-            SELECT * FROM comments 
-            WHERE parentId = ? 
+            SELECT * FROM comments
+            WHERE parentId = ?
             ORDER BY createdAt ASC
         `).all(parentId);
-        
+
         return rows.map(row => ({
             id: row.id,
             name: row.name,
@@ -56,20 +56,20 @@ function getReplies(parentId) {
 
 async function addSiteComment(data) {
     const { name, contact, content } = data;
-    
+
     if (!content || !content.trim()) {
         throw new Error('EMPTY_CONTENT');
     }
 
     const id = generateId('site');
     const now = new Date().toISOString();
-    
+
     try {
         db.prepare(`
             INSERT INTO comments (id, type, name, content, contact, createdAt, status, parentId)
             VALUES (?, 'site', ?, ?, ?, ?, 'pending', NULL)
         `).run(id, normalizeText(name, 24) || '匿名访客', normalizeText(content, 800), normalizeText(contact, 80), now);
-        
+
         return {
             id,
             name: normalizeText(name, 24) || '匿名访客',
@@ -85,7 +85,7 @@ async function addSiteComment(data) {
 
 async function addSiteReply(commentId, data) {
     const { name, contact, content } = data;
-    
+
     if (!content || !content.trim()) {
         throw new Error('EMPTY_CONTENT');
     }
@@ -94,20 +94,20 @@ async function addSiteReply(commentId, data) {
     }
 
     // 检查父评论是否存在
-    const parent = db.prepare('SELECT id FROM comments WHERE id = ?').get(commentId);
+    const parent = db.prepare("SELECT id FROM comments WHERE id = ? AND type = 'site' AND parentId IS NULL").get(commentId);
     if (!parent) {
         throw new Error('NOT_FOUND');
     }
 
     const id = generateId('reply');
     const now = new Date().toISOString();
-    
+
     try {
         db.prepare(`
             INSERT INTO comments (id, type, name, content, contact, createdAt, status, parentId)
-            VALUES (?, 'site', ?, ?, ?, ?, 'pending', ?)
+            VALUES (?, 'site', ?, ?, ?, ?, 'approved', ?)
         `).run(id, normalizeText(name, 24) || '匿名访客', normalizeText(content, 800), normalizeText(contact, 80), now, commentId);
-        
+
         return true;
     } catch (e) {
         console.error('DB Error addSiteReply:', e);
@@ -117,23 +117,23 @@ async function addSiteReply(commentId, data) {
 
 async function getPostComments(postId, status = 'approved') {
     if (!postId) return [];
-    
+
     try {
         let rows;
         if (status === 'all') {
             rows = db.prepare(`
-                SELECT * FROM comments 
-                WHERE type = 'post' AND postId = ? AND parentId IS NULL 
+                SELECT * FROM comments
+                WHERE type = 'post' AND postId = ? AND parentId IS NULL
                 ORDER BY createdAt DESC
             `).all(postId);
         } else {
             rows = db.prepare(`
-                SELECT * FROM comments 
+                SELECT * FROM comments
                 WHERE type = 'post' AND postId = ? AND parentId IS NULL AND status = ?
                 ORDER BY createdAt DESC
             `).all(postId, status);
         }
-        
+
         return rows.map(row => ({
             id: row.id,
             postId: row.postId,
@@ -150,7 +150,7 @@ async function getPostComments(postId, status = 'approved') {
 
 async function addPostComment(postId, data) {
     const { name, contact, content } = data;
-    
+
     if (!content || !content.trim()) {
         throw new Error('EMPTY_CONTENT');
     }
@@ -160,13 +160,13 @@ async function addPostComment(postId, data) {
 
     const id = generateId('post');
     const now = new Date().toISOString();
-    
+
     try {
         db.prepare(`
             INSERT INTO comments (id, type, postId, name, content, contact, createdAt, status, parentId)
             VALUES (?, 'post', ?, ?, ?, ?, ?, 'pending', NULL)
         `).run(id, postId, normalizeText(name, 24) || '匿名访客', normalizeText(content, 800), normalizeText(contact, 80), now);
-        
+
         return {
             id,
             postId,
@@ -194,7 +194,7 @@ async function moderateComment(scope, commentId, action, postId = null, replyId 
 
     try {
         // 检查评论是否存在
-        const comment = db.prepare('SELECT id FROM comments WHERE id = ?').get(commentId);
+        const comment = db.prepare('SELECT id FROM comments WHERE id = ? AND type = ? AND postId IS ?').get(commentId, scope, postId);
         if (!comment) {
             throw new Error('NOT_FOUND');
         }
@@ -208,7 +208,7 @@ async function moderateComment(scope, commentId, action, postId = null, replyId 
             const newStatus = action === 'approve' ? 'approved' : 'rejected';
             db.prepare('UPDATE comments SET status = ? WHERE id = ?').run(newStatus, commentId);
         }
-        
+
         return true;
     } catch (e) {
         console.error('DB Error moderateComment:', e);
@@ -237,7 +237,7 @@ async function moderateSiteReply(commentId, replyId, action) {
             const newStatus = action === 'approve' ? 'approved' : 'rejected';
             db.prepare('UPDATE comments SET status = ? WHERE id = ?').run(newStatus, replyId);
         }
-        
+
         return true;
     } catch (e) {
         console.error('DB Error moderateSiteReply:', e);
@@ -247,15 +247,15 @@ async function moderateSiteReply(commentId, replyId, action) {
 
 async function getAdminComments(scope = 'all', status = 'pending', postId = null) {
     const result = { site: [], posts: [] };
-    
+
     try {
         if (scope === 'site' || scope === 'all') {
             const rows = db.prepare(`
-                SELECT * FROM comments 
-                WHERE type = 'site' AND parentId IS NULL AND status = ?
+                SELECT * FROM comments
+                WHERE type = 'site' AND parentId IS NULL AND (? = 'all' OR status = ?)
                 ORDER BY createdAt DESC
-            `).all(status);
-            
+            `).all(status, status);
+
             result.site = rows.map(row => ({
                 id: row.id,
                 name: row.name,
@@ -266,23 +266,23 @@ async function getAdminComments(scope = 'all', status = 'pending', postId = null
                 replies: getReplies(row.id)
             }));
         }
-        
+
         if (scope === 'post' || scope === 'all') {
             let query = `
-                SELECT * FROM comments 
-                WHERE type = 'post' AND parentId IS NULL AND status = ?
+                SELECT * FROM comments
+                WHERE type = 'post' AND parentId IS NULL AND (? = 'all' OR status = ?)
             `;
-            const params = [status];
-            
+            const params = [status, status];
+
             if (postId) {
                 query += ' AND postId = ?';
                 params.push(postId);
             }
-            
+
             query += ' ORDER BY createdAt DESC';
-            
+
             const rows = db.prepare(query).all(...params);
-            
+
             result.posts = rows.map(row => ({
                 id: row.id,
                 postId: row.postId,
@@ -293,11 +293,11 @@ async function getAdminComments(scope = 'all', status = 'pending', postId = null
                 status: row.status
             }));
         }
-        
+
         return result;
     } catch (e) {
         console.error('DB Error getAdminComments:', e);
-        return result;
+        throw e;
     }
 }
 
@@ -358,13 +358,13 @@ async function migrateFromJson(jsonData) {
         if (jsonData.site && Array.isArray(jsonData.site)) {
             for (const comment of jsonData.site) {
                 const { id, name, content, contact, createdAt, status } = comment;
-                
+
                 // 插入主评论
                 db.prepare(`
                     INSERT OR IGNORE INTO comments (id, type, name, content, contact, createdAt, status, parentId)
                     VALUES (?, 'site', ?, ?, ?, ?, ?, NULL)
                 `).run(id, name, content, contact || '', createdAt, status || 'approved');
-                
+
                 // 迁移回复
                 if (comment.replies && Array.isArray(comment.replies)) {
                     for (const reply of comment.replies) {
@@ -376,14 +376,14 @@ async function migrateFromJson(jsonData) {
                 }
             }
         }
-        
+
         // 迁移文章评论
         if (jsonData.posts && typeof jsonData.posts === 'object') {
             for (const [postId, comments] of Object.entries(jsonData.posts)) {
                 if (Array.isArray(comments)) {
                     for (const comment of comments) {
                         const { id, name, content, contact, createdAt, status } = comment;
-                        
+
                         db.prepare(`
                             INSERT OR IGNORE INTO comments (id, type, postId, name, content, contact, createdAt, status, parentId)
                             VALUES (?, 'post', ?, ?, ?, ?, ?, ?, NULL)
@@ -392,7 +392,7 @@ async function migrateFromJson(jsonData) {
                 }
             }
         }
-        
+
         console.log('Comments migration completed successfully');
         return true;
     } catch (e) {

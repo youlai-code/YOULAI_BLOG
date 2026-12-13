@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const configService = require('../services/config.service');
+const admin = require('../services/admin.service');
 const { requireAdmin } = require('../middlewares/auth');
 
 router.get('/api/admin/settings', requireAdmin, async (req, res) => {
@@ -10,7 +11,7 @@ router.get('/api/admin/settings', requireAdmin, async (req, res) => {
             configService.getColumns(),
             configService.getComments(),
             configService.getVisits(),
-            configService.getEnvTemplate()
+            process.env
         ]);
 
         const siteCommentsCount = (comments.site || []).length;
@@ -23,7 +24,8 @@ router.get('/api/admin/settings', requireAdmin, async (req, res) => {
             R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY ? '******' : '',
             R2_BUCKET_NAME: env.R2_BUCKET_NAME || '',
             R2_PUBLIC_DOMAIN: env.R2_PUBLIC_DOMAIN || '',
-            ADMIN_PASSWORD: env.ADMIN_PASSWORD ? '******' : '',
+            ADMIN_PASSWORD: admin.configured() ? '******' : '',
+            imageStorage: require('../services/r2.service').configured() ? 'Cloudflare R2' : '本地存储',
             SITE_URL: env.SITE_URL || '',
             BASE_DOMAIN: env.BASE_DOMAIN || '',
             PORT: env.PORT || ''
@@ -56,6 +58,21 @@ router.post('/api/admin/settings', requireAdmin, async (req, res) => {
         }
 
         const normalized = configService.normalizeConfig(raw);
+        const { siteUrl } = normalized.seo;
+        if (siteUrl) {
+            if (!URL.canParse(siteUrl) || !['http:', 'https:'].includes(new URL(siteUrl).protocol) ||
+                new URL(siteUrl).origin + '/' !== new URL(siteUrl).href) {
+                return res.status(400).json({success:false, message:'请输入完整站点地址，例如 https://example.com'});
+            }
+            normalized.seo.siteUrl = new URL(siteUrl).origin;
+        }
+        for (const [key, item] of Object.entries(normalized.social)) {
+            if (!item.url) continue;
+            if (key === 'email' && /^[^:@\s]+@[^@\s]+$/.test(item.url)) item.url = 'mailto:' + item.url;
+            if (!URL.canParse(item.url) || !['https:', 'http:', ...(key === 'email' ? ['mailto:'] : [])].includes(new URL(item.url).protocol)) {
+                return res.status(400).json({success:false, message: '请检查社交链接和邮箱格式'});
+            }
+        }
         await configService.saveConfig(normalized);
 
         res.json({ success: true, config: normalized });
